@@ -1,3 +1,5 @@
+import argparse
+
 import pandas as pd
 import ollama
 from rich.console import Console
@@ -5,9 +7,36 @@ from rich.table import Table
 from rich.panel import Panel
 
 console = Console()
-DATASET_PATH = r"C:\Users\Hayot\Desktop\Hakathons\AMD Hakathon 2026.05\dataset\Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv"
-MODEL = "llama3.2:3b"
-SAMPLE_SIZE = None
+
+DEFAULT_DATASET_PATH = "./data/sample.csv"
+DEFAULT_MODEL = "llama3.2:3b"
+DEFAULT_SAMPLE_SIZE = None
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(
+        description="LocalGuard AI - Multi-Agent Network Intrusion Detection System"
+    )
+    parser.add_argument(
+        "--dataset",
+        type=str,
+        default=DEFAULT_DATASET_PATH,
+        help=f"Path to the network flow CSV dataset (default: {DEFAULT_DATASET_PATH})",
+    )
+    parser.add_argument(
+        "--sample-size",
+        type=int,
+        default=DEFAULT_SAMPLE_SIZE,
+        help="Number of rows to read from the dataset (default: all rows)",
+    )
+    parser.add_argument(
+        "--model",
+        type=str,
+        default=DEFAULT_MODEL,
+        help=f"Ollama model used by the analyzer agent (default: {DEFAULT_MODEL})",
+    )
+    return parser.parse_args()
+
 
 def detector_agent(df):
     console.print(Panel("[bold cyan]AGENT 1: DETECTOR[/bold cyan]"))
@@ -24,7 +53,7 @@ def detector_agent(df):
     console.print(f"[green]Detected {len(suspicious)} suspicious flows[/green]")
     return suspicious[:10]
 
-def analyzer_agent(flows):
+def analyzer_agent(flows, model=DEFAULT_MODEL):
     console.print(Panel("[bold yellow]AGENT 2: ANALYZER[/bold yellow]"))
     for i, flow in enumerate(flows):
         console.print(f"[yellow]Analyzing {i+1}/{len(flows)}...[/yellow]")
@@ -35,7 +64,7 @@ Fwd Packets: {flow['fwd_packets']}
 Bwd Packets: {flow['bwd_packets']}
 What attack? Why suspicious? Severity LOW/MEDIUM/HIGH/CRITICAL? Max 3 sentences."""
         try:
-            r = ollama.chat(model=MODEL, messages=[{"role": "user", "content": prompt}])
+            r = ollama.chat(model=model, messages=[{"role": "user", "content": prompt}])
             flow["analysis"] = r["message"]["content"]
         except Exception as e:
             flow["analysis"] = str(e)
@@ -56,9 +85,10 @@ def responder_agent(flows):
     return flows
 
 def main():
+    args = parse_args()
     console.print(Panel("[bold white]LocalGuard AI - AMD Hackathon 2026[/bold white]", style="blue"))
     try:
-        df = pd.read_csv(DATASET_PATH, nrows=SAMPLE_SIZE)
+        df = pd.read_csv(args.dataset, nrows=args.sample_size)
         df.columns = df.columns.str.strip()
         console.print(f"[green]Loaded {len(df)} rows[/green]")
         console.print(f"[dim]Labels found: {list(df['Label'].unique())}[/dim]")
@@ -67,9 +97,9 @@ def main():
         return
     s = detector_agent(df)
     if not s:
-        console.print("[yellow]No threats in sample. Try increasing SAMPLE_SIZE.[/yellow]")
+        console.print("[yellow]No threats in sample. Try increasing --sample-size.[/yellow]")
         return
-    a = analyzer_agent(s)
+    a = analyzer_agent(s, model=args.model)
     f = responder_agent(a)
     t = Table(show_lines=True, header_style="bold magenta")
     t.add_column("#", width=3)
